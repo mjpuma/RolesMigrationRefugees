@@ -2,7 +2,7 @@
 # =============================================================================
 # refugee_wsbm.py — refugee roles from a weighted stochastic blockmodel
 #
-#   python analysis/refugee_wsbm.py [output_dir]           (default: output)
+#   python analysis/refugee_wsbm.py [output_dir] [dataset]   (defaults: output, unhcr)
 #   Needs graph-tool (conda-forge: graph-tool-base), numpy, pandas.
 #   Reads <output_dir>/unhcr_wsbm/edges.csv (written by analysis/refugee_wsbm_edges.R)
 #   and <output_dir>/unhcr/roles_by_country_period.csv (the REGE roles).
@@ -38,6 +38,11 @@
 # MCMC (merge-split moves), and the roles are the posterior mode
 # (PartitionModeState); each country-year also gets the probability of its role.
 #
+# Caution (audit, 14 Nov 2026): country-years of different years are never linked,
+# and the SBM fit to the stacked arrivals + asylum network puts every finest-level
+# block inside a single year (higher levels group whole years), so its roles are
+# not comparable over time. Fit per year or with a layered model instead.
+#
 # Robustness: (1) agreement between independent fits; (2) ties of at least 10 or
 # 100 refugees; (3) each year fitted separately; (4) the other weight models;
 # compared with the adjusted Rand index (ARI; 1 = same roles, 0 = chance).
@@ -56,13 +61,14 @@ import numpy as np, pandas as pd
 import graph_tool.all as gt
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "output"
-D = os.path.join(OUT, "unhcr_wsbm")
+DS = sys.argv[2] if len(sys.argv) > 2 else "unhcr"       # dataset: unhcr or unhcr_displacement
+D = os.path.join(OUT, DS + "_wsbm")
 SEED = 2024
 N_FITS = int(os.environ.get("WSBM_FITS", 20))
 gt.seed_rng(SEED); np.random.seed(SEED)
 
 edges = pd.read_csv(os.path.join(D, "edges.csv"))
-rege = pd.read_csv(os.path.join(OUT, "unhcr", "roles_by_country_period.csv"))
+rege = pd.read_csv(os.path.join(OUT, DS, "roles_by_country_period.csv"))
 
 def ari(a, b):
     """adjusted Rand index between two labelings of the same items"""

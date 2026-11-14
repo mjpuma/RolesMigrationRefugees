@@ -14,13 +14,18 @@
 #   ratio REGE   src/rege_ratio.cpp, iterated to convergence, on
 #                  raw     the flows themselves: 1,000 vs 10,000 people match 10%
 #                  log     log(1 + flow): 1,000 vs 10,000 match 75%
-#                  share   each flow as a share of the sender's total outflow
-#                          (out-ties) and of the receiver's total inflow (in-ties)
-#                          is not used here; "share" = flow / sender's outflow
+#                  share   flow / sender's total outflow
 #   backbone     keep a flow if it carries at least s of the origin's outflow or
 #                at least s of the destination's inflow (s = 5, 10, 20%); binary
 #                REGE on the kept ties
 #   threshold    binary REGE on ties of at least 10, 100 or 1,000 people
+#
+# Caution (audit, 14 Nov 2026): with 3 roles, the threshold and backbone versions
+# reproduce, almost exactly, the classes "send only / both / receive only / no tie"
+# of the thresholded or backbone graph (adjusted Rand index 0.6-0.96). Countries
+# with no tie above a threshold stay in the network as isolates and form a role of
+# their own. Silhouettes of different versions are not comparable: they are
+# computed on different similarity matrices.
 #
 # For every year and version: REGE at 1, 2, 3, 5, 10, 20 iterations and at
 # convergence (largest change < 1e-4, at most 300 iterations); average-linkage
@@ -57,6 +62,9 @@ clus <- function(S) {
 }
 # binary REGE (R/rege.R) with snapshots, to convergence
 rege_binary <- function(A, tol = 1e-4, max_iter = 300) {
+  # Iterations are evaluated on a grid (1, 2, 3, 5, 10, 20, then every 10): `iterations` is the first
+  # grid point whose similarity matrix differs from the previous grid point by less than 10 * tol,
+  # an upper bound on the iterations needed, not the exact count.
   snaps <- list(); prev <- NULL
   for (t in c(KEEP, seq(30, max_iter, by = 10))) {
     S <- rege(A, t, verbose = FALSE)$similarity
@@ -109,11 +117,15 @@ ag <- roles |> select(year, version, iso3, role) |> inner_join(roles |> select(y
   group_by(version, version2) |> summarise(mean_ari = mean(ari), min_ari = min(ari), .groups = "drop")
 write_csv(ag, file.path(outdir, "agreement.csv"))
 prof <- roles |> group_by(version, role) |>
-  summarise(share_of_country_years = n() / n_distinct(paste(year)) , n = n(), sends = mean(out_partners > 0), receives = mean(in_partners > 0),
+  summarise(per_year = n() / n_distinct(year), n = n(), sends = mean(out_partners > 0), receives = mean(in_partners > 0),
             median_out = median(out_flow), median_in = median(in_flow), median_out_partners = median(out_partners), median_in_partners = median(in_partners),
             examples = paste(names(sort(table(iso3), decreasing = TRUE))[1:8], collapse = " "), .groups = "drop")
 # year-to-year persistence of the role of a country
-pers <- roles |> arrange(version, iso3, year) |> group_by(version, iso3) |> mutate(same = role == lag(role) & year == lag(year) + 1) |>
+# only consecutive years count (a gap in a country's record is neither a change nor a persistence);
+# roles are aligned across years by ordering them on median net flow, so label switching between
+# years with differently shaped solutions is counted as a change
+pers <- roles |> arrange(version, iso3, year) |> group_by(version, iso3) |>
+  mutate(same = ifelse(year == lag(year) + 1, role == lag(role), NA)) |>
   group_by(version) |> summarise(persistence = mean(same, na.rm = TRUE), .groups = "drop")
 summ <- summ |> left_join(pers, by = "version"); write_csv(summ, file.path(outdir, "summary.csv"))
 write_csv(prof, file.path(outdir, "profiles.csv"))
