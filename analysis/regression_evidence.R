@@ -39,6 +39,7 @@ suppressPackageStartupMessages({ library(dplyr); library(tidyr); library(purrr);
 for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f)
 cfg_file <- commandArgs(trailingOnly = TRUE)
 cfg <- read_config(if (length(cfg_file)) cfg_file[1] else "config.yml")
+RD <- cfg$refugee_dataset %||% "unhcr"   # refugee dataset (config: refugee_dataset)
 outdir <- dirname(out_path(cfg, "robustness", "x"))
 rd <- function(f) read_csv(file.path(outdir, f), show_col_types = FALSE)
 set.seed(cfg$seed)
@@ -104,21 +105,22 @@ sum_paths <- paths |> inner_join(base |> select(model, term, b0 = estimate), by 
 # ---- evidence table ----------------------------------------------------------
 # The associations stated in the Results, flagged as `claim` in the table (Table S9, Fig. S12).
 claims <- bind_rows(
-  tidyr::expand_grid(model = c("R1", "R2", "R3", "M1", "M2"),
+  # manuscript v8 (broader refugee data, direction classes R1-R4; migrants: sources vs principal destinations)
+  tidyr::expand_grid(model = c("R1", "R2", "R3", "R4", "M1"),
                      term = c("conflict_events_within", "conflict_events_between", "conflict_deaths_within", "conflict_deaths_between",
                               "gdp_pc_within", "gdp_pc_between")),
   tribble(~model, ~term,
-    "start sending (level)", "conflict_deaths_within", "start sending (level)", "conflict_deaths_between", "start sending (level)", "drought12_ext_x_g1",
-    "start sending (change)", "d_conflict_deaths", "start sending (change)", "d_drought12_ext",
-    "stop sending (level)", "conflict_deaths_between",
-    "start hosting (level)", "conflict_deaths_within", "start hosting (level)", "conflict_deaths_between", "start hosting (level)", "income_g3"))
+    "R1", "drought12_ext_x_g3", "R1", "drought12_ext_lag1_x_g2", "R3", "drought12_ext_x_g1",
+    "start sending (level)", "gdp_pc_between", "start hosting (level)", "gdp_pc_between",
+    "stop sending (level)", "drought12_ext_x_g1", "stop sending (level)", "drought12_ext_lag1_x_g3",
+    "stop sending (change)", "d_drought12_ext"))
 b1 <- bayes |> filter(spec == "main") |> transmute(model, term, bayes_m = median, bayes_l = q2.5, bayes_h = q97.5, pr_pos)
 # the earlier model with one coefficient per driver (run config_blended.yml first)
 bl_dir <- file.path(cfg$root, "output_blended")
 blended <- bind_rows(
-  read_csv(file.path(bl_dir, "unhcr", "binary_role_models.csv"), show_col_types = FALSE) |> transmute(model = paste0("R", role), term, blended = estimate),
+  read_csv(file.path(bl_dir, RD, "binary_role_models.csv"), show_col_types = FALSE) |> transmute(model = paste0("R", role), term, blended = estimate),
   read_csv(file.path(bl_dir, "undesa_backbone", "binary_role_models.csv"), show_col_types = FALSE) |> transmute(model = paste0("M", role), term, blended = estimate),
-  read_csv(file.path(bl_dir, "unhcr", "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
+  read_csv(file.path(bl_dir, RD, "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
     transmute(model = paste0(change, ifelse(spec == "level in year t", " (level)", " (change)")), term, blended = estimate))
 ev <- rt |> transmute(model, term, family, b0 = estimate, se0 = se, p0 = p, pool_median, pool_low, pool_high, pool_pr_pos, tau_median, power, type_s, type_m) |>
   left_join(b1, by = c("model", "term")) |> mutate(base_term = sub("_(within|between)$", "", term)) |>
@@ -131,12 +133,14 @@ ev <- rt |> transmute(model, term, family, b0 = estimate, se0 = se, p0 = p, pool
 write_csv(ev, file.path(outdir, "evidence_table.csv"))
 
 # ---- figure ------------------------------------------------------------------
-model_lab <- c(R1 = "R1 sender only", R2 = "R2 two-way", R3 = "R3 receiver only", M1 = "M1 source", M2 = "M2 intermediate",
-               `start sending (level)` = "Start sending (level)", `start sending (change)` = "Start sending (change)", `stop sending (level)` = "Stop sending (level)", `start hosting (level)` = "Start hosting (level)")
+model_lab <- c(R1 = "R1 sender only", R2 = "R2 two-way", R3 = "R3 receiver only", R4 = "R4 no substantial flow", M1 = "M1 source", M2 = "M2 intermediate",
+               `start sending (level)` = "Start sending (level)", `start sending (change)` = "Start sending (change)", `stop sending (level)` = "Stop sending (level)", `stop sending (change)` = "Stop sending (change)", `start hosting (level)` = "Start hosting (level)")
 term_lab <- c(gdp_pc_within = "GDP per capita, within", gdp_pc_between = "GDP per capita, between", income_g3 = "Income tercile: high",
               conflict_events_within = "Conflict events, within", conflict_events_between = "Conflict events, between",
               conflict_deaths_within = "Conflict deaths, within", conflict_deaths_between = "Conflict deaths, between",
-              drought12_ext_x_g1 = "Drought extent, low income", d_conflict_deaths = "Rise in conflict deaths", d_drought12_ext = "Rise in drought extent")
+              drought12_ext_x_g1 = "Drought extent, low income", drought12_ext_x_g3 = "Drought extent, high income",
+              drought12_ext_lag1_x_g2 = "Drought extent t-1, middle income", drought12_ext_lag1_x_g3 = "Drought extent t-1, high income",
+              d_conflict_deaths = "Rise in conflict deaths", d_drought12_ext = "Rise in drought extent")
 long <- ev |> filter(claim) |> transmute(model, term,
     `Main model_m` = b0, `Main model_l` = b0 - 1.96 * se0, `Main model_h` = b0 + 1.96 * se0,
     `Country bootstrap_m` = b0, `Country bootstrap_l` = boot_low, `Country bootstrap_h` = boot_high,

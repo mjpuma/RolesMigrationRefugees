@@ -91,7 +91,7 @@ save_figures <- function(cfg, dataset, role_res, model_res = NULL) {
   save <- function(p, name, w = 8, h = 6) {
     ggsave(out_path(cfg, dataset, "figures", name), p, width = w, height = h, dpi = 200, bg = "white")
   }
-  save(plot_k_diagnostics(role_res$diagnostics, dataset), "k_diagnostics.png", 7, 6)
+  if (!is.null(role_res$diagnostics)) save(plot_k_diagnostics(role_res$diagnostics, dataset), "k_diagnostics.png", 7, 6)
   save(plot_strength_by_role(role_res$roles, dataset), "strength_by_role.png", 9, 5)
   save(plot_role_timeline(role_res$roles, dataset, "Africa"), "role_timeline_africa.png", 8, 11)
   if (!is.null(model_res)) save(plot_odds_ratios(model_res$binary, dataset), "odds_ratios.png", 10, 7)

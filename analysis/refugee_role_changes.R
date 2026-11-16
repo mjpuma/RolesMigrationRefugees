@@ -7,9 +7,11 @@
 # drivers go with a role, this asks which drivers go with a CHANGE of role
 # between consecutive years, among countries at risk of that change:
 #
-#   start sending   receiver only (R3) in year t-1  ->  sender only or two-way in t
-#   stop sending    sender only or two-way in t-1   ->  receiver only in t
-#   start hosting   sender only (R1) in t-1         ->  two-way or receiver only in t
+#   start sending   not sending in t-1 (R3, R4)     ->  sender only or two-way in t
+#   stop sending    sender only or two-way in t-1   ->  receiver only or R4 in t
+#   start hosting   not hosting in t-1 (R1, R4)     ->  two-way or receiver only in t
+#   (R4, no substantial flow, exists only for the direction classes of the
+#    broader refugee data; without it these are the changes of earlier drafts)
 #
 # Drivers: the same standardised country-year drivers as the role models
 # (output/unhcr/model_data.csv), measured (a) in year t, the year of the change,
@@ -45,18 +47,19 @@ suppressPackageStartupMessages({
 for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f)
 cfg_file <- commandArgs(trailingOnly = TRUE)   # optional: Rscript <script> my_config.yml
 cfg <- read_config(if (length(cfg_file)) cfg_file[1] else "config.yml")
-outdir <- dirname(out_path(cfg, "unhcr", "role_changes", "x"))
+RD <- cfg$refugee_dataset %||% "unhcr"   # refugee dataset (config: refugee_dataset)
+outdir <- dirname(out_path(cfg, RD, "role_changes", "x"))
 # the standardized model data of the refugee role models (one row per country-year)
-md <- read_csv(out_path(cfg, "unhcr", "model_data.csv"), show_col_types = FALSE)
+md <- read_csv(out_path(cfg, RD, "model_data.csv"), show_col_types = FALSE)
 
 # Same specification as the refugee role models: read the covariates that
 # run_pipeline.R actually used (incl. lags, income-group dummies and
 # group-specific drought slopes). Older outputs without that file fall back to
 # the covariates listed in the config.
-cov_file <- out_path(cfg, "unhcr", "model_covariates.txt")
+cov_file <- out_path(cfg, RD, "model_covariates.txt")
 covs_level <- if (file.exists(cov_file)) readLines(cov_file) else unlist(cfg$models$covariates)
 covs_level <- covs_level[covs_level %in% names(md)]
-slope_file <- out_path(cfg, "unhcr", "model_slope_groups.csv")
+slope_file <- out_path(cfg, RD, "model_slope_groups.csv")
 # named list: drought variable -> its tercile slope columns (for the Wald test)
 slope_groups <- if (file.exists(slope_file)) split(read_csv(slope_file, show_col_types = FALSE)$column,
                                                    read_csv(slope_file, show_col_types = FALSE)$variable) else list()
@@ -83,11 +86,14 @@ d <- md |>
   filter(!is.na(prev_role), period == prev_period + 1)     # consecutive years only
 
 # the three changes: roles at risk in t-1 and roles that count as the event in t
-# (1 = sender only, 2 = two-way, 3 = receiver only)
+# (1 = sender only, 2 = two-way, 3 = receiver only, 4 = no substantial flow, the
+# last only for direction classes with a size threshold). A country "sends" in
+# roles 1-2 and "hosts" in roles 2-3; with three roles these are the definitions
+# of the earlier drafts.
 changes <- list(
-  `start sending` = list(at_risk = 3,      event = c(1, 2)),
-  `stop sending`  = list(at_risk = c(1, 2), event = 3),
-  `start hosting` = list(at_risk = 1,      event = c(2, 3)))
+  `start sending` = list(at_risk = c(3, 4), event = c(1, 2)),
+  `stop sending`  = list(at_risk = c(1, 2), event = c(3, 4)),
+  `start hosting` = list(at_risk = c(1, 4), event = c(2, 3)))
 
 # number of country-years at risk and number of events for each change
 counts <- imap_dfr(changes, \(ch, nm) d |> filter(prev_role %in% ch$at_risk) |>

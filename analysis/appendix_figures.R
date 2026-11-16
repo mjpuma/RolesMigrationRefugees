@@ -50,8 +50,8 @@ degree_aspect <- function(indeg, outdeg) {
   pmin(pmax(r, 1 / shape_cap), shape_cap)^shape_gamma
 }
 
-network_year <- c(undesa = 2020, unhcr = 2015)   # year shown in diagram D
-top_edges    <- c(undesa = 100,  unhcr = 150)    # strongest flows drawn in D
+network_year <- c(undesa = 2020, unhcr = 2015, unhcr_displacement = 2015)   # year shown in diagram D
+top_edges    <- c(undesa = 100,  unhcr = 150, unhcr_displacement = 150)      # strongest flows drawn in D
 
 for (ds in cfg$run) {
   msg("Appendix figures: ", ds)
@@ -61,8 +61,12 @@ for (ds in cfg$run) {
     mutate(role_lab = factor(paste0(role, ": ", label)), name = coalesce(country, iso3))
   k <- n_distinct(roles$role)
   cols <- setNames(pal(k), levels(roles$role_lab))
-  flows <- read_flows(cfg, ds) |> filter(flow >= 1)
-  title_ds <- if (ds == "unhcr") "Refugees (UNHCR)" else "Migrants (UN DESA / Abel & Cohen)"
+  # ties: flows of at least the size that defines the roles (direction classes), else 1 person
+  rc_ds <- modifyList(cfg$roles, cfg$flows[[ds]]$roles %||% list())
+  thr_ds <- if (identical(rc_ds$method, "direction")) max(unlist(rc_ds$thresholds)) else 1
+  flows <- read_flows(cfg, ds) |> filter(flow >= thr_ds)
+  title_ds <- c(unhcr = "Refugees (UNHCR)", unhcr_displacement = "Refugees and asylum seekers (UNHCR)")[ds]
+  if (is.na(title_ds)) title_ds <- "Migrants (UN DESA / Abel & Cohen)"
 
   # ---- A. separation scatter ----------------------------------------------------
   # A: out- vs inflow of every country-period; 3 largest per role labelled
@@ -85,7 +89,9 @@ for (ds in cfg$run) {
   # Classical (Torgerson) MDS reproduces the distances themselves as closely as
   # possible; nonmetric MDS (Kruskal 1964) reproduces only their rank order, which
   # suits REGE scores, whose scale has no metric meaning. Fit: Kruskal stress-1.
-  sim <- readRDS(out_path(cfg, ds, "rege_similarity.rds"))$similarity
+  sim_file <- out_path(cfg, ds, "rege_similarity.rds")
+  if (!identical(rc_ds$method, "direction") && file.exists(sim_file)) {   # no REGE for direction classes
+  sim <- readRDS(sim_file)$similarity
   D <- 1 - sim
   mds <- cmdscale(as.dist(D), k = 2, eig = TRUE)
   # share of (positive) eigenvalue mass on the two plotted dimensions
@@ -119,6 +125,7 @@ for (ds in cfg$run) {
          sprintf("Classical (Torgerson) MDS of 1 - REGE similarity (dimension 1: %.1f%%, dimension 2: %.1f%% of variation).\nClose points = similar roles.", share[1], share[2]),
          "B_rege_space_classical.png")
   msg("  nonmetric MDS stress-1 = ", round(nm_fit$stress / 100, 3))
+  }
 
   # ---- C. role-level network (blockmodel image) ---------------------------------
   # total people between roles (both countries' roles in the same period)

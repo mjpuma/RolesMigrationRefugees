@@ -7,7 +7,10 @@ Traff and Johnson on the roles of countries in international **refugee** and **m
 networks. The analysis has three steps:
 
 1. Build a network of flows between countries for each year or period.
-2. Assign each country a role with **regular equivalence (REGE)**.
+2. Assign each country a role. Refugees and asylum seekers: **direction classes** on flows of at least
+   100 people a year (sender only, two-way, receiver only, no substantial flow). Migrants: **sources**
+   and **principal destinations** on the backbone of net flows. Regular equivalence (REGE) reproduces
+   these classes; see [docs/role_identification.md](docs/role_identification.md).
 3. Relate those roles, and changes of role, to conflict, income, drought and other disasters.
 
 ## Find what you need
@@ -51,13 +54,16 @@ for cfg in config.yml configs/config_*.yml; do
   Rscript analysis/refugee_role_changes.R $cfg
 done
 
-Rscript analysis/regression_robustness.R           # about 100 minutes on 2 cores
+Rscript analysis/regression_robustness.R           # about 3.5 hours on 2 cores (bootstrap 70 min, placebo 80 min,
+                                                   # sample 85 min); split with ROBUST_PARTS="bootstrap" etc.
 Rscript analysis/regression_robustness_summary.R
-Rscript analysis/regression_bayes.R                # about 20 minutes
+Rscript analysis/regression_bayes.R                # about 45 minutes
 Rscript analysis/within_between_tests.R
 Rscript analysis/glmmTMB_vs_lme4.R
 Rscript analysis/regression_evidence.R
 Rscript analysis/manuscript_figures.R              # Figs. 3 and 4 need the bootstrap results
+Rscript analysis/appendix_figures.R
+Rscript analysis/migrant_terminal_sensitivity.R    # backbone principal destinations without net outflow
 ```
 
 Results go to `output/` (or `output_<variant>/` for a variant). These folders are not tracked.
@@ -81,7 +87,7 @@ Scripts in `analysis/`:
 
 | Purpose | Script |
 |---|---|
-| Migrant backbone roles and their models | `migrant_backbone.R` |
+| Migrant backbone roles and their models | `migrant_backbone.R`; `migrant_terminal_sensitivity.R` (the 17 principal destinations without net outflow) |
 | Changes of refugee role | `refugee_role_changes.R` |
 | Robustness checks and country bootstrap | `regression_robustness.R`, `regression_robustness_summary.R` |
 | Comparison of models | `regression_bayes.R`, `within_between_tests.R`, `glmmTMB_vs_lme4.R`, `regression_evidence.R` |
@@ -95,6 +101,7 @@ Config files:
 | Config | Purpose |
 |---|---|
 | `config.yml` | Main analysis |
+| `configs/config_arrivals.yml` | Refugee arrivals only, 1990–2020, REGE roles (manuscript drafts v1–v7); outputs in `output_arrivals/` |
 | `configs/config_blended.yml` | Earlier model with one coefficient per driver |
 | `configs/config_nocontrols_conflict.yml` | Main analysis without conflict variables |
 | `configs/config_drought_agriculture.yml` | Drought by agriculture share instead of income terciles |
@@ -120,8 +127,8 @@ Datasets defined in `config.yml`:
 
 | Dataset | Flows | Years | Status |
 |---|---|---|---|
-| `unhcr` | `refugees` | 1990–2020 | default; used in the manuscript |
-| `unhcr_displacement` | `refugees` + `refugee_like` + `asylum_seekers` + `oip` | 2000–2020 | optional; add to `run:` |
+| `unhcr` | `refugees` | 1990–2020 | arrivals-only variant (`configs/config_arrivals.yml`); drafts v1–v7 |
+| `unhcr_displacement` | `refugees` + `refugee_like` + `asylum_seekers` + `oip` | 2000–2020 | **default since manuscript v8** (`refugee_dataset` in `config.yml`); direction classes, ties ≥ 100 people |
 | `unhcr_legacy` | older extract, `data/raw/legacy/UNHCR_Flow_Data_REF.csv` | 1990–2020 | first drafts; same flows and results as `unhcr` |
 
 Details and coverage notes are in [docs/data.md](docs/data.md).

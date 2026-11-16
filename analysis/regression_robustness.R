@@ -47,7 +47,7 @@
 #                                         shuffle driver years within country
 #
 # The models examined (same data and fitting rules as the paper):
-#   R1 R2 R3   refugee roles             (output/unhcr/model_data.csv)
+#   R1-R4      refugee roles             (output/<refugee_dataset>/model_data.csv)
 #   M1 M2      migrant backbone roles    (M3 has 12 cases and is not interpreted)
 #   start sending / stop sending / start hosting, each with drivers measured
 #              in the year of the change ("level") and as the change from the
@@ -88,6 +88,7 @@ suppressPackageStartupMessages({
 for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f)
 cfg_file <- commandArgs(trailingOnly = TRUE)
 cfg <- read_config(if (length(cfg_file)) cfg_file[1] else "config.yml")
+RD <- cfg$refugee_dataset %||% "unhcr"   # refugee dataset (config: refugee_dataset)
 set.seed(cfg$seed)
 
 parts <- strsplit(Sys.getenv("ROBUST_PARTS", "sample spec data inference placebo bootstrap"), " +")[[1]]
@@ -127,10 +128,10 @@ build_models <- function() {
   out <- list(); mds <- list()
 
   # refugee roles: the model data written by run_pipeline.R
-  md <- read_csv(out_path(cfg, "unhcr", "model_data.csv"), show_col_types = FALSE) |> add_area() |>
+  md <- read_csv(out_path(cfg, RD, "model_data.csv"), show_col_types = FALSE) |> add_area() |>
     mutate(period_f = factor(period))        # the CSV stores it as a number
-  covs_r <- readLines(out_path(cfg, "unhcr", "model_covariates.txt"))
-  sg <- read_csv(out_path(cfg, "unhcr", "model_slope_groups.csv"), show_col_types = FALSE)
+  covs_r <- readLines(out_path(cfg, RD, "model_covariates.txt"))
+  sg <- read_csv(out_path(cfg, RD, "model_slope_groups.csv"), show_col_types = FALSE)
   slopes_r <- split(sg$column, sg$variable)
   mds$refugee <- list(data = md, covariates = covs_r, slope_cols = slopes_r)
   for (r in sort(unique(md$role)))
@@ -162,8 +163,9 @@ build_models <- function() {
     mutate(prev_role = lag(role), prev_period = lag(period),
            across(all_of(covs_base), \(x) x - lag(x), .names = "d_{.col}")) |> ungroup() |>
     filter(!is.na(prev_role), period == prev_period + 1)
-  changes <- list(`start sending` = list(a = 3, e = c(1, 2)), `stop sending` = list(a = c(1, 2), e = 3),
-                  `start hosting` = list(a = 1, e = c(2, 3)))
+  # as in refugee_role_changes.R (role 4 = no substantial flow, direction classes only)
+  changes <- list(`start sending` = list(a = c(3, 4), e = c(1, 2)), `stop sending` = list(a = c(1, 2), e = c(3, 4)),
+                  `start hosting` = list(a = c(1, 4), e = c(2, 3)))
   dvars <- paste0("d_", covs_base)
   for (nm in names(changes)) {
     ch <- changes[[nm]]
@@ -279,9 +281,9 @@ msg("Baseline fitted. Logistic (no random intercept): ",
 # Baseline must reproduce the paper's results exactly (else the checks would be about another model).
 check_repro <- function() {
   a <- bind_rows(
-    read_csv(out_path(cfg, "unhcr", "binary_role_models.csv"), show_col_types = FALSE) |> mutate(model = paste0("R", role)),
+    read_csv(out_path(cfg, RD, "binary_role_models.csv"), show_col_types = FALSE) |> mutate(model = paste0("R", role)),
     read_csv(out_path(cfg, "undesa_backbone", "binary_role_models.csv"), show_col_types = FALSE) |> mutate(model = paste0("M", role)),
-    read_csv(out_path(cfg, "unhcr", "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
+    read_csv(out_path(cfg, RD, "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
       mutate(model = paste0(change, ifelse(spec == "level in year t", " (level)", " (change)")))) |>
     select(model, term, ref = estimate)
   x <- baseline |> inner_join(a, by = c("model", "term")) |> filter(!grepl("^wald", term))
@@ -459,32 +461,36 @@ if ("data" %in% parts) {
             output_drought_agriculture = "drought x agriculture share")
   for (o in names(alts)) {
     p <- function(...) file.path(cfg$root, o, ...)
-    if (file.exists(p("unhcr", "binary_role_models.csv")))
-      out[[paste(o, "R")]] <- read_csv(p("unhcr", "binary_role_models.csv"), show_col_types = FALSE) |>
+    if (file.exists(p(RD, "binary_role_models.csv")))
+      out[[paste(o, "R")]] <- read_csv(p(RD, "binary_role_models.csv"), show_col_types = FALSE) |>
         transmute(model = paste0("R", role), term, estimate, se = std.error, p = p.value, n = n_obs, events = n_events, engine, version = alts[[o]], kind = "drought measure")
     if (file.exists(p("undesa_backbone", "binary_role_models.csv")))
       out[[paste(o, "M")]] <- read_csv(p("undesa_backbone", "binary_role_models.csv"), show_col_types = FALSE) |>
         transmute(model = paste0("M", role), term, estimate, se = std.error, p = p.value, n = n_obs, events = n_events, engine, version = alts[[o]], kind = "drought measure")
-    if (file.exists(p("unhcr", "role_changes", "transition_models.csv")))
-      out[[paste(o, "C")]] <- read_csv(p("unhcr", "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
+    if (file.exists(p(RD, "role_changes", "transition_models.csv")))
+      out[[paste(o, "C")]] <- read_csv(p(RD, "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
         transmute(model = paste0(change, ifelse(spec == "level in year t", " (level)", " (change)")), term, estimate, se = std.error, p = p.value, n, events, engine, version = alts[[o]], kind = "drought measure")
-    if (!file.exists(p("unhcr", "binary_role_models.csv"))) msg("  not run yet: ", o)
+    if (!file.exists(p(RD, "binary_role_models.csv"))) msg("  not run yet: ", o)
   }
 
   # (2) other definitions of the roles
-  drivers_r <- read_csv(out_path(cfg, "unhcr", "drivers_by_country_period.csv"), show_col_types = FALSE)
+  drivers_r <- read_csv(out_path(cfg, RD, "drivers_by_country_period.csv"), show_col_types = FALSE)
   drivers_m <- read_csv(out_path(cfg, "undesa", "drivers_by_country_period.csv"), show_col_types = FALSE)
   altdir <- file.path(outdir, "alt_roles")
-  cfg_ref <- cfg; ov <- cfg$flows$unhcr$models %||% list(); cfg_ref$models[names(ov)] <- ov
+  cfg_ref <- cfg; ov <- cfg$flows[[RD]]$models %||% list(); cfg_ref$models[names(ov)] <- ov
 
-  # refugees: minimum tie size of 1 (paper), 10 or 100 people
-  flows_r <- read_flows(cfg, "unhcr")
-  for (thr in c(10, 100)) {
-    c2 <- cfg_ref; c2$flows$unhcr$roles <- list(thresholds = list(thr)); c2$output_dir <- file.path(cfg$output_dir, "robustness", "alt_roles", paste0("thr", thr))
-    rr <- run_roles(c2, "unhcr", flows_r)$roles
-    # role numbers can differ between runs: map through the labels
+  # refugees: other minimum tie sizes. Direction classes (main, ties >= 100 people):
+  # 10 and 1,000 people. REGE roles (arrivals-only variant, ties >= 1): 10 and 100.
+  flows_r <- read_flows(cfg, RD)
+  rc_r <- modifyList(cfg$roles, cfg$flows[[RD]]$roles %||% list())
+  is_dir <- identical(rc_r$method, "direction")
+  for (thr in if (is_dir) c(10, 1000) else c(10, 100)) {
+    c2 <- cfg_ref; c2$flows[[RD]]$roles <- modifyList(cfg$flows[[RD]]$roles %||% list(), list(thresholds = list(thr)))
+    c2$output_dir <- file.path(cfg$output_dir, "robustness", "alt_roles", paste0("thr", thr))
+    rr <- run_roles(c2, RD, flows_r)$roles
+    # role numbers can differ between REGE runs: map through the labels (direction classes have fixed numbers)
     lab <- rr |> distinct(role, label) |>
-      mutate(code = case_when(grepl("sender only", label) ~ 1L, grepl("two-way", label) ~ 2L, grepl("receiver only", label) ~ 3L, TRUE ~ NA_integer_))
+      mutate(code = if (is_dir) role else case_when(grepl("sender only", label) ~ 1L, grepl("two-way", label) ~ 2L, grepl("receiver only", label) ~ 3L, TRUE ~ NA_integer_))
     msg("  refugee tie threshold ", thr, ": ", paste(lab$label, collapse = " | "))
     dup <- anyDuplicated(lab$code[!is.na(lab$code)]) > 0
     rr <- rr |> left_join(lab |> select(role, code), by = "role") |> mutate(role = code) |> select(-code) |> filter(!is.na(role))
@@ -662,8 +668,8 @@ permute_within <- function(m) {
 
 if ("placebo" %in% parts) {
   draws <- list()
-  cfg_r <- cfg; ov <- cfg$flows$unhcr$models %||% list(); cfg_r$models[names(ov)] <- ov
-  P_r <- panel_pool(cfg_r, read_csv(out_path(cfg, "unhcr", "drivers_by_country_period.csv"), show_col_types = FALSE))
+  cfg_r <- cfg; ov <- cfg$flows[[RD]]$models %||% list(); cfg_r$models[names(ov)] <- ov
+  P_r <- panel_pool(cfg_r, read_csv(out_path(cfg, RD, "drivers_by_country_period.csv"), show_col_types = FALSE))
   P_m <- panel_pool(cfg, read_csv(out_path(cfg, "undesa", "drivers_by_country_period.csv"), show_col_types = FALSE))
   for (id in names(models)) {
     m <- add_donors(models[[id]], if (grepl("^M", id)) P_m else P_r)

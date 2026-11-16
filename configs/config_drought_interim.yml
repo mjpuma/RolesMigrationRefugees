@@ -92,13 +92,13 @@ flows:
     years: [2000, 2020]
     period_length: 1
     period_anchor: end
-    models:                    # annual data: same model settings as `unhcr`
-      covariates: [gdp_pc, drought12_ext,
-                   conflict_events, conflict_deaths,
-                   drought_affected, drought_deaths, flood_affected, flood_deaths,
-                   storm_affected, storm_deaths, landslide_affected, landslide_deaths]
-      lags: [drought12_ext]
-      slopes_by_group: [drought12_ext, drought12_ext_lag1]
+    roles:                     # direction classes (main refugee roles since Nov 2026; see
+      method: direction        #   R/roles.R and docs/role_identification.md): a tie is a flow
+      thresholds: [100]        #   of at least 100 people a year; country-years whose recorded
+      node_threshold: 1        #   flows are all smaller form class 4, "no substantial flow"
+    models:
+      lags: [spei_mean]          # annual flows: drought in the previous year as well
+      multinomial_baseline: 4  # SI multinomial model: class 4 is the reference
 
   # The older UNHCR extract used in the first drafts (refugee arrivals, 1990-2020)
   unhcr_legacy:
@@ -125,7 +125,12 @@ flows:
 
 # Which datasets to run (names from the list above); unhcr_displacement and
 # unhcr_legacy can be added, e.g. run: [undesa, unhcr, unhcr_displacement]
-run: [undesa, unhcr]
+run: [undesa, unhcr_displacement]
+# Refugee dataset used by the analysis scripts (role changes, robustness, figures).
+# Since Nov 2026: unhcr_displacement (refugees + refugee-like + asylum applications +
+# other people in need of international protection, 2000-2020, direction classes).
+# The arrivals-only analysis of the earlier drafts: configs/config_arrivals.yml.
+refugee_dataset: unhcr_displacement
 
 # -----------------------------------------------------------------------------
 # 2. ROLE DETECTION (regular equivalence + clustering)

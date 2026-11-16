@@ -102,7 +102,7 @@ tab$fdr_q <- p.adjust(tab$p0, method = "BH")
 write_csv(tab, file.path(outdir, "summary_table.csv"))
 
 # ---- figures -----------------------------------------------------------------
-model_lab <- c(R1 = "R1 sender only", R2 = "R2 two-way", R3 = "R3 receiver only", M1 = "M1 source", M2 = "M2 intermediate",
+model_lab <- c(R1 = "R1 sender only", R2 = "R2 two-way", R3 = "R3 receiver only", R4 = "R4 no substantial flow", M1 = "M1 source", M2 = "M2 intermediate",
                `start sending (level)` = "Start sending (level)", `start sending (change)` = "Start sending (change)",
                `stop sending (level)` = "Stop sending (level)", `stop sending (change)` = "Stop sending (change)",
                `start hosting (level)` = "Start hosting (level)", `start hosting (change)` = "Start hosting (change)")
@@ -124,14 +124,15 @@ term_lab <- function(t) {
 # The associations stated in the Results: these are the rows of Figs. S13-S15,
 # and the same list defines the rows of Table S9 in regression_evidence.R.
 claims <- bind_rows(
-  tidyr::expand_grid(model = c("R1", "R2", "R3", "M1", "M2"),
+  # manuscript v8 (broader refugee data, direction classes R1-R4; migrants: sources vs principal destinations)
+  tidyr::expand_grid(model = c("R1", "R2", "R3", "R4", "M1"),
                      term = c("conflict_events_within", "conflict_events_between", "conflict_deaths_within", "conflict_deaths_between",
                               "gdp_pc_within", "gdp_pc_between")),
   tribble(~model, ~term,
-    "start sending (level)", "conflict_deaths_within", "start sending (level)", "conflict_deaths_between", "start sending (level)", "drought12_ext_x_g1",
-    "start sending (change)", "d_conflict_deaths", "start sending (change)", "d_drought12_ext",
-    "stop sending (level)", "conflict_deaths_between",
-    "start hosting (level)", "conflict_deaths_within", "start hosting (level)", "conflict_deaths_between", "start hosting (level)", "income_g3"))
+    "R1", "drought12_ext_x_g3", "R1", "drought12_ext_lag1_x_g2", "R3", "drought12_ext_x_g1",
+    "start sending (level)", "gdp_pc_between", "start hosting (level)", "gdp_pc_between",
+    "stop sending (level)", "drought12_ext_x_g1", "stop sending (level)", "drought12_ext_lag1_x_g3",
+    "stop sending (change)", "d_drought12_ext"))
 ml <- function(m) factor(model_lab[m], levels = unname(model_lab))
 theme_set(theme_minimal(9) + theme(plot.title.position = "plot", legend.position = "bottom", panel.grid.minor = element_blank()))
 save_fig <- function(p, file, w, h) ggsave(file.path(outdir, file), p, width = w, height = h, dpi = 300, bg = "white")

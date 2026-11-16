@@ -370,12 +370,15 @@ fit_binary_role_models <- function(cfg, md) {
   })
 }
 
-# Multinomial baseline-category logit over all roles (role 1 = baseline),
+# Multinomial baseline-category logit over all roles (baseline: see below),
 # with a country random intercept, fitted by PQL (mclogit::mblogit).
 # Optional (models: multinomial: true); reported in the SI only.
 # Output: one row per equation (role vs. role 1) and term.
 fit_multinomial <- function(cfg, md) {
-  d <- md$data |> mutate(role = factor(role))
+  # baseline category: models: multinomial_baseline (e.g. 4 = no substantial flow
+  # for refugee direction classes); default the lowest role number
+  base <- as.character(cfg$models$multinomial_baseline %||% min(md$data$role))
+  d <- md$data |> mutate(role = relevel(factor(role), base))
   f <- model_formula("role", md$covariates, cfg$models$time_effect, FALSE)
   fit <- mclogit::mblogit(f, random = ~ 1 | iso3, data = d, method = "PQL",
                           estimator = "ML",

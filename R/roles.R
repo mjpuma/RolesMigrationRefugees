@@ -201,6 +201,7 @@ run_roles <- function(cfg, dataset, flows) {
   rc <- cfg$roles
   # a dataset may override any roles setting (e.g. its own tie thresholds)
   rc <- modifyList(rc, cfg$flows[[dataset]]$roles %||% list())
+  if (identical(rc$method, "direction")) return(run_direction_roles(cfg, dataset, flows, rc))
   if (identical(rc$method, "valued")) {
     # robustness option: REGE on flow values (rege_valued in rege.R)
     W <- build_stacked_valued(flows, min(unlist(rc$thresholds)))
@@ -243,4 +244,62 @@ run_roles <- function(cfg, dataset, flows) {
 
   list(roles = roles, profile = profile, labels = labels, diagnostics = cl$diagnostics,
        stability = stab, similarity = sim, hclust = cl$hclust)
+}
+
+# -----------------------------------------------------------------------------
+# Direction classes (roles: method: direction). Since Nov 2026 the main refugee
+# roles. Regular equivalence on unweighted ties reproduces these classes exactly
+# (docs/role_identification.md), so they are computed directly:
+#   1 sender only    sends at least `threshold` people to some country, receives
+#                    no flow of that size
+#   2 two-way        sends and receives flows of at least `threshold`
+#   3 receiver only  receives, does not send, flows of at least `threshold`
+#   4 no substantial flow   has recorded flows (>= node_threshold, default 1)
+#                    but none of at least `threshold` in either direction
+# The node set is every country-period with a recorded flow of at least
+# node_threshold, so countries below the size threshold are kept as class 4
+# rather than dropped. Network statistics (strengths, betweenness) are on all
+# recorded flows; in_degree / out_degree count ties of at least `threshold`
+# (the ties that define the class); in_degree_all / out_degree_all count all.
+# -----------------------------------------------------------------------------
+DIRECTION_LABELS <- c(`1` = "sender only", `2` = "two-way", `3` = "receiver only", `4` = "no substantial flow")
+
+direction_classes <- function(flows, threshold, node_threshold = 1) {
+  base <- flows |> filter(flow >= node_threshold)
+  nodes <- base |> transmute(iso3 = origin, period) |> bind_rows(base |> transmute(iso3 = destination, period)) |> distinct()
+  e <- flows |> filter(flow >= threshold)
+  outd <- e |> count(iso3 = origin, period, name = "out_degree")
+  ind <- e |> count(iso3 = destination, period, name = "in_degree")
+  nodes |> left_join(outd, by = c("iso3", "period")) |> left_join(ind, by = c("iso3", "period")) |>
+    mutate(across(c(out_degree, in_degree), \(x) coalesce(x, 0L)),
+           role = case_when(out_degree > 0 & in_degree == 0 ~ 1L, out_degree > 0 & in_degree > 0 ~ 2L,
+                            in_degree > 0 ~ 3L, TRUE ~ 4L)) |>
+    arrange(period, iso3)
+}
+
+run_direction_roles <- function(cfg, dataset, flows, rc) {
+  thr <- max(unlist(rc$thresholds)); nthr <- rc$node_threshold %||% 1
+  dc <- direction_classes(flows, thr, nthr)
+  msg("  direction classes, ties >= ", thr, " (nodes: flows >= ", nthr, "): ",
+      nrow(dc), " country-periods; ", paste(table(factor(dc$role, 1:4)), collapse = " / "))
+  cl_list <- read_csv(in_root(cfg, cfg$country_list), show_col_types = FALSE)
+  roles <- dc |>
+    left_join(node_metrics(flows, nthr) |> rename(in_degree_all = in_degree, out_degree_all = out_degree),
+              by = c("iso3", "period")) |>
+    mutate(across(c(in_strength, out_strength, in_degree_all, out_degree_all), \(x) coalesce(x, 0)),
+           net_flow = in_strength - out_strength, pure_sender = in_degree == 0, pure_receiver = out_degree == 0,
+           label = DIRECTION_LABELS[as.character(role)]) |>
+    left_join(cl_list |> select(iso3 = iso3c, country = name, region = un_region, area = un_area), by = "iso3") |>
+    relocate(iso3, period, role)
+  profile <- role_profile(roles)
+  labels <- tibble(role = as.integer(names(DIRECTION_LABELS)), label = unname(DIRECTION_LABELS)) |> filter(role %in% roles$role)
+  stab <- role_stability(roles)
+  write_csv(roles, out_path(cfg, dataset, "roles_by_country_period.csv"))
+  write_csv(profile |> left_join(labels, by = "role"), out_path(cfg, dataset, "role_profile.csv"))
+  write_csv(tibble(method = "direction", threshold = thr, node_threshold = nthr), out_path(cfg, dataset, "role_definition.csv"))
+  write_csv(stab$by_country, out_path(cfg, dataset, "role_stability_by_country.csv"))
+  write_csv(stab$transition_matrix, out_path(cfg, dataset, "role_transitions.csv"))
+  msg("  role persistence between consecutive observed periods: ", round(100 * stab$overall_persistence, 1), "%")
+  list(roles = roles, profile = profile, labels = labels, diagnostics = NULL,
+       stability = stab, similarity = NULL, hclust = NULL)
 }

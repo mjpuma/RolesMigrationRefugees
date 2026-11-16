@@ -1,8 +1,10 @@
 # =============================================================================
 # second_order_classes.R — what the finer REGE roles of the refugee network are
 #
-#   Rscript analysis/second_order_classes.R [config.yml]
-#   (after run_pipeline.R; reads output/unhcr/rege_similarity.rds)
+#   Rscript analysis/second_order_classes.R [config.yml] [dataset]
+#   (after run_pipeline.R). dataset: unhcr (arrivals, REGE roles; default) or
+#   unhcr_displacement (direction classes, ties >= 100 people; part 1 skipped,
+#   class 4 "no substantial flow" left out of the partner rules)
 #
 # Cutting the regular-equivalence tree of the refugee network below three roles
 # (k = 4-6) splits the direction classes by the direction classes of partners:
@@ -20,14 +22,21 @@ suppressPackageStartupMessages({ library(dplyr); library(purrr); library(readr);
 for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f)
 a <- commandArgs(trailingOnly = TRUE)
 cfg <- read_config(if (length(a)) a[1] else "config.yml")
+ds <- if (length(a) > 1) a[2] else "unhcr"
 O <- function(...) file.path(cfg$root, cfg$output_dir, ...)
+rc <- modifyList(cfg$roles, cfg$flows[[ds]]$roles %||% list())
+THR <- if (identical(rc$method, "direction")) max(unlist(rc$thresholds)) else 1
+sfx <- if (ds == "unhcr") "" else paste0("_", ds)
 NN <- 99; set.seed(cfg$seed)
 
-rr <- read_csv(O("unhcr", "roles_by_country_period.csv"), show_col_types = FALSE)
-S <- readRDS(O("unhcr", "rege_similarity.rds")); if (is.list(S) && !is.matrix(S)) S <- S$similarity
-hc <- hclust(as.dist(1 - S), "average"); key <- paste0(rr$iso3, "_", rr$period)
-rr$k4 <- cutree(hc, 4)[key]; rr$k6 <- cutree(hc, 6)[key]
-fl <- read_flows(cfg, "unhcr") |> filter(origin != destination, flow >= 1)
+rr <- read_csv(O(ds, "roles_by_country_period.csv"), show_col_types = FALSE)
+has_rege <- file.exists(O(ds, "rege_similarity.rds")) && !identical(rc$method, "direction")
+if (has_rege) {
+  S <- readRDS(O(ds, "rege_similarity.rds")); if (is.list(S) && !is.matrix(S)) S <- S$similarity
+  hc <- hclust(as.dist(1 - S), "average"); key <- paste0(rr$iso3, "_", rr$period)
+  rr$k4 <- cutree(hc, 4)[key]; rr$k6 <- cutree(hc, 6)[key]
+}
+fl <- read_flows(cfg, ds) |> filter(origin != destination, flow >= THR)
 
 # second-order class of every node of one year's edge list
 second_order <- function(e) {
@@ -45,9 +54,10 @@ second_order <- function(e) {
 }
 cl <- fl |> group_by(period) |> group_modify(\(e, k) second_order(e)) |> ungroup()
 x <- rr |> left_join(cl, by = c("iso3", "period"))
-rules <- bind_rows(x |> filter(role == 1) |> count(k = "k = 4", group = k4, class = C),
-                   x |> filter(role == 3) |> count(k = "k = 6", group = k6, class = C))
-write_csv(rules, O("role_identification", "second_order_rules.csv")); print(as.data.frame(rules))
+x <- x |> filter(!is.na(C))      # class 4 (no tie of THR people) has no partners
+rules <- if (has_rege) bind_rows(x |> filter(role == 1) |> count(k = "k = 4", group = k4, class = C),
+                   x |> filter(role == 3) |> count(k = "k = 6", group = k6, class = C)) else x |> count(class = C)
+write_csv(rules, O("role_identification", paste0("second_order_rules", sfx, ".csv"))); print(as.data.frame(rules))
 
 # null: share of sender-only countries sending only to two-way countries, and of
 # receiver-only countries hosting someone from a two-way country
@@ -64,7 +74,7 @@ nul <- fl |> group_split(period) |> map_dfr(function(e) {
   tibble(period = e$period[1], stat = names(ob), observed = ob, null_mean = colMeans(nl),
          p_high = (1 + colSums(t(t(nl) >= ob))) / (NN + 1), p_low = (1 + colSums(t(t(nl) <= ob))) / (NN + 1))
 })
-write_csv(nul, O("role_identification", "second_order_null.csv"))
+write_csv(nul, O("role_identification", paste0("second_order_null", sfx, ".csv")))
 print(as.data.frame(nul |> group_by(stat) |> summarise(observed = mean(observed), null = mean(null_mean),
   years_high = sum(p_high <= .05), years_low = sum(p_low <= .05), n = n()) |> mutate(across(where(is.double), \(v) round(v, 3)))))
 
@@ -72,5 +82,5 @@ ps <- x |> arrange(iso3, period) |> group_by(iso3) |>
   mutate(consec = period == lag(period) + 1, same = C == lag(C), prev = lag(C)) |> ungroup() |> filter(consec %in% TRUE) |>
   group_by(class = prev) |> summarise(pairs = n(), persistence = mean(same), .groups = "drop")
 ps <- bind_rows(ps, tibble(class = "all", pairs = sum(ps$pairs), persistence = weighted.mean(ps$persistence, ps$pairs)))
-write_csv(ps, O("role_identification", "second_order_persistence.csv")); print(as.data.frame(ps))
+write_csv(ps, O("role_identification", paste0("second_order_persistence", sfx, ".csv"))); print(as.data.frame(ps))
 print(x |> count(C) |> mutate(share = round(n / sum(n), 3)))

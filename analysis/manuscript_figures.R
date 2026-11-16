@@ -35,6 +35,7 @@ suppressPackageStartupMessages({
 for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f)
 cfg_file <- commandArgs(trailingOnly = TRUE)   # optional: Rscript <script> my_config.yml
 cfg <- read_config(if (length(cfg_file)) cfg_file[1] else "config.yml")
+RD <- cfg$refugee_dataset %||% "unhcr"   # refugee dataset (config: refugee_dataset)
 outdir <- dirname(out_path(cfg, "manuscript", "x"))
 FONT <- "Liberation Sans"            # Arial-metric
 # all figures: 300 dpi PNG, white background, widths in inches (7.2 = PNAS Nexus two-column width)
@@ -47,37 +48,56 @@ theme_set(theme_minimal(9, base_family = FONT) +
                   legend.position = "bottom"))
 
 # position colours: sending / intermediate / receiving (validated, CVD-safe)
-POS_COL <- c(send = "#C8553D", mid = "#2D6FA8", recv = "#E3A33B")
-REF_LAB <- c(`1` = "R1 sender only", `2` = "R2 two-way", `3` = "R3 receiver only")
-MIG_LAB <- c(`1` = "M1 source", `2` = "M2 intermediate", `3` = "M3 terminal destination")
-pos_of  <- c(`1` = "send", `2` = "mid", `3` = "recv")
+# (none: refugee class R4, no flow above the tie size; direction classes only)
+POS_COL <- c(send = "#C8553D", mid = "#2D6FA8", recv = "#E3A33B", none = "#9C7FB8")
+REF_LAB <- c(`1` = "R1 sender only", `2` = "R2 two-way", `3` = "R3 receiver only", `4` = "R4 no substantial flow")
+# Migrant backbone: the informative distinction is whether a country is the principal net
+# destination of at least one other country (nearly every country has a principal net
+# destination itself). Since v8 the figures merge the former M3 "terminal destinations"
+# (17 country-periods with no net outflow at all, mostly Papua New Guinea and small
+# territories) into M2 "principal destination"; the role files keep codes 1-3.
+MIG_MERGE <- TRUE
+MIG_LAB <- if (MIG_MERGE) c(`1` = "M1 source", `2` = "M2 principal destination") else
+  c(`1` = "M1 source", `2` = "M2 intermediate", `3` = "M3 terminal destination")
+pos_of  <- c(`1` = "send", `2` = "mid", `3` = "recv", `4` = "none")
+# refugee role definition (config): direction classes with a tie size, or REGE roles on ties >= 1
+rc_ref <- modifyList(cfg$roles, cfg$flows[[RD]]$roles %||% list())
+REF_DIR <- identical(rc_ref$method, "direction")
+REF_THR <- if (REF_DIR) max(unlist(rc_ref$thresholds)) else 1
 ref_cols <- setNames(POS_COL[pos_of], REF_LAB)
-mig_cols <- setNames(POS_COL[pos_of], MIG_LAB)
+mig_cols <- setNames(POS_COL[pos_of[seq_along(MIG_LAB)]], MIG_LAB)
 # Every number quoted in the manuscript is written to manuscript_numbers.txt
 # by note(), so the text can be checked against the run that made the figures.
 nums <- character()                  # numbers quoted in the text
 note <- function(...) { s <- paste0(...); nums <<- c(nums, s); message(s) }
 
 # ---- data -----------------------------------------------------------------------
-ref_roles <- read_csv(out_path(cfg, "unhcr", "roles_by_country_period.csv"), show_col_types = FALSE) |>
+ref_roles <- read_csv(out_path(cfg, RD, "roles_by_country_period.csv"), show_col_types = FALSE) |>
   mutate(name = coalesce(country, iso3))
 # safety check: role 1 must be the sender-only role and role 3 the receiver-only
 # role, otherwise the R1-R3 codes would be attached to the wrong roles
 lab_chk <- ref_roles |> distinct(role, label) |> arrange(role)
 stopifnot(grepl("sender only", lab_chk$label[1]), grepl("receiver only", lab_chk$label[3]))
 ref_roles <- ref_roles |> mutate(code = REF_LAB[as.character(role)])
+ref_cols <- ref_cols[names(ref_cols) %in% ref_roles$code]
+REF_YRS <- range(ref_roles$period); REF_SPAN <- paste0(REF_YRS[1], "–", REF_YRS[2])
+REF_NAME <- if (RD == "unhcr_displacement") "Refugees and asylum seekers" else "Refugees"
 
 mig_roles <- read_csv(out_path(cfg, "undesa_backbone", "backbone_roles.csv"), show_col_types = FALSE) |>
   mutate(name = coalesce(country, iso3))
 # same check for the backbone roles (migrant_backbone.R orders them source, intermediate, terminal)
 stopifnot(grepl("^source", mig_roles$label[mig_roles$role == 1][1]),
           grepl("^intermediate", mig_roles$label[mig_roles$role == 2][1]))
+n_terminal <- sum(mig_roles$role == 3)
+if (MIG_MERGE) mig_roles <- mig_roles |> mutate(role = ifelse(role == 3, 2L, role))
 mig_roles <- mig_roles |> mutate(code = MIG_LAB[as.character(role)])
 
 # flows used for the image graphs and networks: refugee arrivals (>= 1 person);
 # net migrant flows; and the backbone (>= 10% of the origin's net outflow,
 # same rule as migrant_backbone.R)
-ref_flows <- read_flows(cfg, "unhcr") |> filter(flow >= 1)
+# refugee ties: flows of at least REF_THR people (the size that defines the direction classes)
+ref_all <- read_flows(cfg, RD) |> filter(flow >= 1)
+ref_flows <- ref_all |> filter(flow >= REF_THR)
 c2 <- cfg; c2$flows$undesa$net <- TRUE
 net_all <- read_flows(c2, "undesa")
 net_flows <- net_all |> filter(flow >= 1)
@@ -106,7 +126,7 @@ write_csv(E_mig, file.path(outdir, "image_flows_migrants_backbone.csv"))
 plot_image <- function(E, roles, labs, title, caption) {
   E <- E |> filter(share >= 0.001)   # hide links carrying < 0.1% of the flow
   P <- tibble(role = 1:3, x = c(0, 1, 2), y = c(0, 0.85, 0),
-              n = as.integer(table(factor(roles$role, 1:3)))) |>
+              n = as.integer(table(factor(roles$role, 1:3)))) |> filter(n > 0) |>
     mutate(r = 0.13 + 0.17 * sqrt(n / max(n)), col = POS_COL[pos_of[as.character(role)]],
            lab = sub(" .*", "", labs[as.character(role)]),
            desc = sub("^\\S+ ", "", labs[as.character(role)]))
@@ -165,10 +185,13 @@ ggforce_circle <- function(P) {
   geom_polygon(data = C, aes(cx, cy, group = role, fill = I(col)), colour = "white", linewidth = 0.6)
 }
 
-pA <- plot_image(E_ref, ref_roles, REF_LAB, "Refugees (UNHCR arrivals, 1990–2020)",
-                 "Arrow width and label: share of all refugees moving")
+pA <- plot_image(E_ref, ref_roles, REF_LAB, paste0(REF_NAME, " (UNHCR, ", REF_SPAN, ")"),
+                 if (REF_DIR) sprintf("Flows of at least %s people; arrows: share of people moving.\nR4 (no flow that large, n = %s) not shown",
+                                      scales::comma(REF_THR), scales::comma(sum(ref_roles$role == 4)))
+                 else "Arrow width and label: share of all refugees moving")
 pB <- plot_image(E_mig, mig_roles, MIG_LAB, "Migrants (backbone of net flows, 1995–2020)",
-                 "Arrow width and label: share of all net migration on the backbone")
+                 if (MIG_MERGE) sprintf("Arrows: share of all net migration on the backbone.\nM2 includes %d country-periods with no net outflow", n_terminal)
+                 else "Arrow width and label: share of all net migration on the backbone")
 
 # ---- Fig 1 C/D: separation scatter -------------------------------------------------
 # label the two largest country-periods of each role in the last period
@@ -182,7 +205,7 @@ pC <- ggplot(pC_d, aes(xo, yi, colour = code)) +
                   family = FONT, show.legend = FALSE, min.segment.length = 0, seed = 2, colour = "grey15") +
   scale_colour_manual(values = ref_cols, name = NULL) +
   theme(legend.text = element_text(size = 7)) +
-  labs(x = "Refugees leaving, log10(people + 1)", y = "Refugees arriving, log10(people + 1)") +
+  labs(x = paste0(REF_NAME, " leaving, log10(people + 1)"), y = paste0(REF_NAME, " arriving, log10(people + 1)")) +
   guides(colour = guide_legend(nrow = 2, byrow = TRUE, override.aes = list(size = 2.5, alpha = 1)))
 
 # net in- and outflow of every country-period on the full net network
@@ -240,7 +263,7 @@ map_panel <- function(m, cols, title, min_n = 1) {
           plot.tag = element_text(face = "bold", size = 11))
 }
 m_ref <- modal(ref_roles, REF_LAB); m_mig <- modal(mig_roles, MIG_LAB)
-fig2 <- map_panel(m_ref, ref_cols, "Refugees: dominant role, 1990–2020", min_n = 5) /
+fig2 <- map_panel(m_ref, ref_cols, paste0(REF_NAME, ": dominant role, ", REF_SPAN), min_n = 5) /
   map_panel(m_mig, mig_cols, "Migrants (backbone): dominant role, 1995–2020") +
   plot_annotation(tag_levels = "A")
 save_png(fig2, "Fig2_role_maps.png", 7.2, 5.6)
@@ -306,17 +329,20 @@ GRP <- setNames(ifelse(grepl("^gdp|^income_g|^agri", names(DRV)), "Economy",
                 ifelse(grepl("^conflict", names(DRV)), "Conflict",
                 ifelse(grepl("spei|drought12", names(DRV)), "Climate", "Disasters"))), names(DRV))
 # model results from run_pipeline.R (refugees) and migrant_backbone.R (migrants)
-b_ref <- read_csv(out_path(cfg, "unhcr", "binary_role_models.csv"), show_col_types = FALSE) |>
+b_ref <- read_csv(out_path(cfg, RD, "binary_role_models.csv"), show_col_types = FALSE) |>
   mutate(code = REF_LAB[as.character(role)], net = "Refugees", model = paste0("R", role))
 b_mig <- read_csv(out_path(cfg, "undesa_backbone", "binary_role_models.csv"), show_col_types = FALSE) |>
   mutate(code = MIG_LAB[as.character(role)], net = "Migrants", model = paste0("M", role))
+# with two migrant classes, the source model (M1 vs all others) is the only migrant model:
+# principal destination vs source is its mirror image
+if (MIG_MERGE) b_mig <- b_mig |> filter(role == 1) |> mutate(code = "M1 source (vs principal destination)")
 # Fig 3 shows every driver except the tercile-specific drought slopes, which
 # have their own figure (Fig 5). Roles with < 20 members are not shown.
 B <- bind_rows(b_ref, b_mig) |> filter(term %in% names(DRV), !grepl("_x_g[0-9]$", term), !unstable, n_events >= 20) |>
   use_bootstrap() |>
   mutate(driver = factor(DRV[term], rev(DRV)), grp = factor(GRP[term], c("Economy", "Conflict", "Climate", "Disasters")),
-         panel = factor(paste0(code, "\n(", n_events, " of ", n_obs, ")"),
-                        unique(paste0(code, "\n(", n_events, " of ", n_obs, ")"))),
+         panel = factor(paste0(stringr::str_wrap(code, 18), "\n(", n_events, " of ", n_obs, ")"),
+                        unique(paste0(stringr::str_wrap(code, 18), "\n(", n_events, " of ", n_obs, ")"))),
          pos = pos_of[as.character(role)])
 # filled, role-coloured points = bootstrap interval excludes 1; open grey points = it includes 1
 fig3 <- ggplot(B, aes(odds_ratio, driver)) +
@@ -340,7 +366,7 @@ note("Model sizes: ", paste(unique(sprintf("%s n_obs=%d events=%d", B$code, B$n_
 
 # ---- Fig 4: refugee role changes ------------------------------------------------------
 # results from refugee_role_changes.R: rows = specification (level / change), columns = type of change
-T <- read_csv(out_path(cfg, "unhcr", "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
+T <- read_csv(out_path(cfg, RD, "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
   # tercile-specific drought slopes are shown in Fig 5, not here
   filter(!unstable, driver %in% names(DRV), !grepl("_x_g[0-9]$", driver)) |>
   mutate(model = paste0(change, ifelse(spec == "level in year t", " (level)", " (change)"))) |>
@@ -374,7 +400,7 @@ tw <- bind_rows(
   bind_rows(b_ref, b_mig) |> filter(n_events >= 20) |>
     transmute(model = paste0(code, "\n(", n_events, " of ", n_obs, ")"), term, odds_ratio, or_low, or_high,
               p.value, std.error, estimate, unstable),
-  read_csv(out_path(cfg, "unhcr", "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
+  read_csv(out_path(cfg, RD, "role_changes", "transition_models.csv"), show_col_types = FALSE) |>
     filter(spec == "level in year t") |>
     transmute(model = paste0(change, "\n(", events, " of ", n, ")"), term, odds_ratio, or_low, or_high,
               p.value, std.error, estimate, unstable))
@@ -453,7 +479,7 @@ afr <- function(roles, cols, title, yrs) roles |> filter(area == "Africa") |>
   labs(title = title, x = NULL, y = NULL) +
   theme(panel.grid = element_blank(), axis.text.y = element_text(size = 6), axis.text.x = element_text(size = 6.5),
         legend.position = "bottom") + guides(fill = guide_legend(ncol = 1))
-figS_afr <- afr(ref_roles, ref_cols, "Refugees (annual)", seq(1990, 2020, 5)) |
+figS_afr <- afr(ref_roles, ref_cols, paste0(REF_NAME, " (annual)"), seq(REF_YRS[1], REF_YRS[2], 5)) |
   afr(mig_roles, mig_cols, "Migrants, backbone (5-year periods)", seq(1995, 2020, 5))
 save_png(figS_afr + plot_annotation(tag_levels = "A"), "FigS_africa_timelines.png", 7.2, 8.5)
 
@@ -504,21 +530,24 @@ network_plot(fy, ry, mig_cols, "FigS_backbone_network_2020.png",
                      nrow(fy), sum(net_flows$period == yr)))
 yr_r <- 2015
 fyr <- ref_flows |> filter(period == yr_r)
-deg_r <- node_metrics(fyr, 1) |> transmute(iso3, in_deg_all = in_degree, out_deg_all = out_degree, vol = in_strength + out_strength)
+deg_r <- node_metrics(fyr, REF_THR) |> transmute(iso3, in_deg_all = in_degree, out_deg_all = out_degree, vol = in_strength + out_strength)
 ryr <- ref_roles |> filter(period == yr_r) |> select(iso3, name, code) |> left_join(deg_r, by = "iso3")
 network_plot(fyr, ryr, ref_cols, "FigS_refugee_network_2015.png",
-             "Refugees: all flows recorded in 2015",
-             sprintf("Edges: all %d refugee-arrival flows in the UNHCR file for 2015. Colour = role; size = total in + out flow; shape = in-degree / out-degree. Labels: 25 largest.", nrow(fyr)))
+             paste0(REF_NAME, ": flows of at least ", scales::comma(REF_THR), if (REF_THR > 1) " people" else " person", " in 2015"),
+             sprintf("Edges: all %d flows of at least %s %s in the UNHCR data for 2015 (%s). Colour = role; size = total in + out flow; shape = in-degree / out-degree. Labels: 25 largest.",
+                     nrow(fyr), scales::comma(REF_THR), if (REF_THR > 1) "people" else "person",
+                     if (RD == "unhcr_displacement") "refugees, refugee-like, asylum applications, others in need of protection" else "refugee arrivals"))
 note("Backbone 2020: ", nrow(fy), " of ", sum(net_flows$period == yr), " net flows; refugees 2015: ", nrow(fyr), " flows")
 
 # ---- SI: k diagnostics and MDS ---------------------------------------------------------
-kd <- bind_rows(read_csv(out_path(cfg, "unhcr", "k_diagnostics.csv"), show_col_types = FALSE) |> mutate(net = "Refugees"))
+kd_file <- out_path(cfg, RD, "k_diagnostics.csv")
+kd <- if (file.exists(kd_file)) read_csv(kd_file, show_col_types = FALSE) |> mutate(net = "Refugees") else tibble(k = integer(), avg_silhouette = double())
 sens <- read_csv(out_path(cfg, "undesa_backbone", "backbone_sensitivity.csv"), show_col_types = FALSE)
 note("Backbone sensitivity:\n", paste(capture.output(print(as.data.frame(sens |> mutate(across(where(is.double), \(x) round(x, 3)))))), collapse = "\n"))
 note("Refugee k diagnostics: ", paste(sprintf("k=%d sil=%.3f", kd$k, kd$avg_silhouette), collapse = "; "))
 
 # headline counts
-note("Refugee network: ", nrow(ref_flows), " flows; ", nrow(ref_roles), " country-years; ", n_distinct(ref_roles$iso3), " countries; role sizes ",
+note("Refugee network: ", nrow(ref_all), " recorded flows, ", nrow(ref_flows), " of at least ", REF_THR, "; ", nrow(ref_roles), " country-years; ", n_distinct(ref_roles$iso3), " countries; role sizes ",
      paste(table(ref_roles$code), collapse = "/"))
 note("Migrant backbone: ", nrow(bb_flows), " backbone ties of ", nrow(net_flows), " net flows; ", nrow(mig_roles), " country-periods; ",
      n_distinct(mig_roles$iso3), " countries; role sizes ", paste(table(mig_roles$code), collapse = "/"))

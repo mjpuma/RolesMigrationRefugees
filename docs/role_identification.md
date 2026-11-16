@@ -64,7 +64,7 @@ migrant flows), not proof that relational roles do not exist.
 | `analysis/role_identification_tests.R` | baselines (ARI, unexplained entropy), degree-preserving nulls, weight-permutation nulls, persistence, class shares, small counts | `baselines.csv`, `null_binary.csv`, `null_weighted.csv`, `persistence.csv`, `class_shares.csv`, `migrant_estimates.csv`, `small_counts.csv` |
 | `analysis/role_profile_baseline.R` | weighted roles vs k-means on own volumes and partners | `profile_baseline.csv` |
 | `analysis/role_perturbation.R` | noise, tie removal, small-flow removal (combined data, 2000/2010/2020) | `perturbation.csv` |
-| `analysis/second_order_classes.R` | what the finer REGE roles are; mixing vs random networks | `second_order_rules.csv`, `second_order_null.csv`, `second_order_persistence.csv` |
+| `analysis/second_order_classes.R` | what the finer REGE roles are; mixing vs random networks (`[config] [dataset]`, dataset unhcr or unhcr_displacement) | `second_order_rules.csv`, `second_order_null.csv`, `second_order_persistence.csv` |
 | `analysis/displacement_weighted_roles.R` | per-year weighted and threshold versions on combined UNHCR data | `output/unhcr_displacement_weighted/` |
 | `analysis/migrant_rege_luczkovich.R` | valued REGE on gross migrant flows per period | `output/undesa_luczkovich/` |
 | `analysis/refugee_wsbm.py` | weighted stochastic block models | `output/unhcr_wsbm/`, `output/unhcr_displacement_wsbm/` |
@@ -79,3 +79,34 @@ Rscript analysis/role_profile_baseline.R       # < 1 min
 Rscript analysis/role_perturbation.R           # ~5 min
 Rscript analysis/second_order_classes.R        # < 1 min
 ```
+
+## Since manuscript v8 (16 Nov 2026): the main refugee data and classes
+
+The refugee analysis now uses the broader UNHCR data (`unhcr_displacement`:
+refugees + refugee-like + new asylum applications + other people in need of
+international protection, 2000-2020), because refugee arrivals alone leave out
+the main asylum countries (Germany, Spain and Sweden never appear in that
+network; the United States appears in 3 years).
+
+* Roles are computed directly as direction classes (`roles: method: direction`
+  in `config.yml`, `R/roles.R`): a tie is a flow of at least 100 people a year.
+  At one person, 74% of country-years are two-way, largely through rounded
+  small counts (21% of flows are exactly 5).
+* Four classes: R1 sender only (918 country-years), R2 two-way (1,379), R3
+  receiver only (735), R4 no substantial flow (883; recorded flows all below 100
+  people). R4 is kept, not dropped.
+* Role changes: a country sends in R1-R2 and hosts in R2-R3; start sending =
+  from R3/R4 to R1/R2, stop sending = from R1/R2 to R3/R4, start hosting = from
+  R1/R4 to R2/R3.
+* Robustness: ties of 10 and 1,000 people (`regression_robustness.R`, part "data").
+* The arrivals-only analysis of drafts v1-v7: `configs/config_arrivals.yml`
+  (outputs in `output_arrivals/`).
+
+Migrant backbone: two classes, sources (no country's principal net destination)
+and principal destinations. The former M3 "terminal destinations" (17
+country-periods with a net outflow of 0-2 migrants: Papua New Guinea in every
+period, Western Sahara, Equatorial Guinea and five small territories) are
+counted with the principal destinations; several look like artefacts of the
+flow estimates. `analysis/migrant_terminal_sensitivity.R` refits the source
+model without them (no material change) and reports the agreement of the two
+classes across estimation methods (ARI 0.86) and backbone shares (0.64, 0.57).

@@ -15,8 +15,8 @@ The confidence intervals in `binary_role_models.csv` and `transition_models.csv`
 (`or_low`, `or_high`) are model-based. Given its intercept, the model treats a
 country's successive periods as independent, but roles and drivers persist. Under
 the placebo test that gives each country another country's full driver history,
-within-country terms of the refugee role models exceed |t| = 1.96 in about 20% of
-runs instead of 5%. Figs. 3 and 4 and the Results therefore use 95% percentile
+within-country terms of the refugee class models exceed |t| = 1.96 in about 21% of
+runs instead of 5% (about 20% in the arrivals-only analysis of drafts v1-v7). Figs. 3 and 4 and the Results therefore use 95% percentile
 intervals from a country cluster bootstrap (`output/robustness/bootstrap.csv`:
 whole countries resampled with replacement, 500 samples, non-converged refits
 discarded). Fig. 5 and SI Tables S1-S4 remain model-based. For rare EM-DAT disaster
@@ -72,7 +72,7 @@ Results go to `output/<dataset>/` (not tracked):
 | Step | Code | Output |
 |---|---|---|
 | 1. Read flows | `R/flows.R` | – |
-| 2. Stacked country-period network → REGE → hierarchical clustering | `R/rege.R`, `R/roles.R` | `roles_by_country_period.csv`, `role_profile.csv`, `k_diagnostics.csv`, `role_transitions.csv`, `role_stability_by_country.csv` |
+| 2. Roles: direction classes (`roles: method: direction`, main refugee data since v8) or stacked country-period network → REGE → hierarchical clustering | `R/rege.R`, `R/roles.R` | `roles_by_country_period.csv`, `role_profile.csv`, `k_diagnostics.csv`, `role_transitions.csv`, `role_stability_by_country.csv` |
 | 3. Driver panel aggregated to each dataset's periods | `R/drivers.R` | `drivers_by_country_period.csv` |
 | 4. Role models | `R/models.R` | `binary_role_models.csv`, `multinomial_role_model.csv`, `covariate_missingness.csv` |
 | 5. Figures | `R/figures.R` | `figures/*.png` |
