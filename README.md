@@ -87,7 +87,8 @@ Scripts in `analysis/`:
 | Comparison of models | `regression_bayes.R`, `within_between_tests.R`, `glmmTMB_vs_lme4.R`, `regression_evidence.R` |
 | Manuscript and SI figures | `manuscript_figures.R` |
 | Supporting analyses, run separately | `migrant_volume_robustness.R`, `migrant_net_roles.R`, `spei_size_check.R`, `appendix_figures.R`, `validate_against_original.R` |
-| Roles from flow sizes (exploratory, not yet in the manuscript) | `refugee_rege_weighted.R`, `displacement_weighted_roles.R`, `migrant_rege_luczkovich.R`, `refugee_wsbm_edges.R` and `refugee_wsbm.py` (Python, needs graph-tool) |
+| Roles from flow sizes (reported as negative results in Table 3 of the manuscript) | `refugee_rege_weighted.R`, `displacement_weighted_roles.R`, `migrant_rege_luczkovich.R`, `refugee_wsbm_edges.R` and `refugee_wsbm.py` (Python, needs graph-tool) |
+| What the roles represent: tests against direction classes, degree-preserving and weight-permutation nulls, perturbations, persistence ([docs/role_identification.md](docs/role_identification.md)) | `role_identification_tests.R`, `role_profile_baseline.R`, `role_perturbation.R`, `second_order_classes.R` |
 
 Config files:
 
