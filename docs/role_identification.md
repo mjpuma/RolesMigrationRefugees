@@ -57,6 +57,48 @@ migrant flows), not proof that relational roles do not exist.
   thresholds; check migrant models with backbone shares 5% and 20% and the
   minimisation estimates. Terminal destinations (17 country-periods) are too few.
 
+## Update, 18 December 2026: valued roles for migrants
+
+The conclusion above, that flow sizes give no usable migrant roles, was reached partly with a
+mislabelled REGE formula (see "REGE formula" in the README). With White's REGGE on gross flows, all
+six periods stacked, 3 iterations, average linkage:
+
+| Role | Country-periods | Countries | Median out / in | Examples |
+|---|---|---|---|---|
+| V1 hubs | 68 | 25 | 2.4 million / 1.3 million | USA, Russia, India, Pakistan, Mexico, Ukraine |
+| V2 large and mid-size | 915 | 166 | 234,000 / 167,000 | most countries |
+| V3 small | 297 | 57 | 9,500 / 7,300 | Iceland, Belize, Cape Verde |
+| V4 very small | 77 | 14 | 760 / 520 | Tuvalu, Niue, Saint Helena |
+
+Equatorial Guinea in two periods forms a cluster of its own and has no role.
+
+* **Better than before.** Agreement between Abel and Cohen's two estimates is 0.76 (adjusted Rand
+  index), against 0.00-0.05 for the original gross-flow roles. 96% of countries keep their role from
+  one period to the next.
+* **Nearby countries are alike beyond size.** Size explains about three quarters of the similarity.
+  Given size, distance matters in every period (QAP, p = 0.002). The most similar country is
+  typically 1,900-2,600 km away; the country closest in size, 5,700-7,300 km.
+* **Why.** Neighbours exchange migrants with the same partners. If a shared partner may not be matched
+  to itself, the pattern disappears. This is closer to belonging to the same regional system than to
+  playing the same role in different systems. The old formula shows the pattern too.
+* **The roles are mostly size.** Total flow alone, cut into the same class sizes, agrees 0.76 with
+  them and explains 78% of their differences in volume. They do not separate senders from receivers.
+* **Choices matter.** Agreement with the main roles is 0.86-0.87 at 2 or 5 iterations but 0.16 at 10;
+  0.82 with complete linkage, 0.36 with Ward; 0.15 on log flows.
+* **Drivers.** Countries change role too rarely for the refugee mixed model. Given population, conflict,
+  drought and disasters do not tell hubs or small countries apart. Within countries, periods with one
+  SD more conflict deaths have 17% more people leaving (95% interval 7 to 26), and one SD higher
+  income, 31% more arriving (8 to 64). Drought extent goes with about 5% more movement, but not once
+  countries have their own trends, so it is not evidence of a climate effect.
+* **Refugees.** The same method was tried on the refugee and asylum flows, 2000-2020. On raw flows the
+  groups are weakly separated (silhouette 0.11-0.17) and match the direction classes poorly (adjusted
+  Rand index at most 0.28). On log flows with ties of at least 100 people they match them closely
+  (adjusted Rand index 0.95 at k = 4-6, silhouette 0.50-0.52): logs make valued REGE behave like
+  binary REGE. The direction classes stay as the simpler statement of the same roles. (Corrected
+  23 December 2026; an earlier version of this paragraph reported only the raw-flow result.)
+
+Outputs: `output/undesa_valued/`.
+
 ## Scripts
 
 | Script | What it does | Output |

@@ -7,12 +7,21 @@
 //      E[k,m] * ( min(x_ik, x_jm) + min(x_ki, x_mj) )
 //
 // i.e. an equivalent partner (E[k,m]) linked by ties of similar size in both
-// directions. The denominator adds max(x_ik, x_jm) + max(x_ki, x_mj) for the
-// chosen match (or i's own tie values when nothing matches), so a pair scores
-// 1 only if every tie is matched by an equally large tie to an equivalent
-// partner. The same is done from j's side, and
+// directions. The same is done from j's side, and
 //
 //      E_new[i,j] = (num_i + num_j) / (den_i + den_j)
+//
+// Denominator (argument max_denominator):
+//   FALSE (default)  White's REGGE: den_i + den_j = total flow of i + total flow
+//                    of j (sent plus received). Same result as White's FORTRAN
+//                    program REGGE.FOR (3/18/85), checked against REGE.for in the
+//                    R package blockmodeling, and reproduces J. Johnson's UCINET
+//                    6.841 QAP values on the synthetic test (18 Dec 2026).
+//   TRUE             sum over matched pairs of max(x_ik, x_jm) + max(x_ki, x_mj).
+//                    This is REGGE-OC: the White & Reitz (1985) formula published by
+//                    Faust (1988, eq. 2, p. 327), with the corrections of Ziberna
+//                    (2008, pp. 68-69); REGE.FC in blockmodeling. This file used only this
+//                    version, wrongly labelled White's REGGE, until 18 Dec 2026.
 //
 // no_self_match = TRUE: a partner k of i may not be matched to the SAME node
 // as a partner of j (optional; default FALSE, i.e. standard REGGE).
@@ -36,7 +45,7 @@ static inline void side(int i, int j,
                         const std::vector<std::vector<double>>& xo,
                         const std::vector<std::vector<double>>& xi,
                         const NumericMatrix& E, double& num, double& den,
-                        bool no_self) {
+                        bool no_self, bool max_den) {
   const std::vector<int>& Ni = nb[i];
   const std::vector<int>& Nj = nb[j];
   for (size_t a = 0; a < Ni.size(); ++a) {
@@ -63,14 +72,15 @@ static inline void side(int i, int j,
       }
     }
     num += best;
-    den += bestMax;
+    den += max_den ? bestMax : o1 + i1;   // White: i's own flows, whatever the match
   }
 }
 
 //   keep  iterations at which to return a copy of the similarity matrix (optional)
 // [[Rcpp::export]]
 List rege_valued_cpp(NumericMatrix X, int iterations, bool no_self_match,
-                     IntegerVector keep = IntegerVector::create()) {
+                     IntegerVector keep = IntegerVector::create(),
+                     bool max_denominator = false) {
   int n = X.nrow();
   // Pre-compute, for every node, its partners and the tie values in both
   // directions, so the inner loops only visit actual ties (the network is sparse).
@@ -98,8 +108,8 @@ List rege_valued_cpp(NumericMatrix X, int iterations, bool no_self_match,
       // E is symmetric, so only pairs j > i are computed and copied to (j, i)
       for (int j = i + 1; j < n; ++j) {
         double num = 0.0, den = 0.0;
-        side(i, j, nb, xo, xi, E, num, den, no_self_match);
-        side(j, i, nb, xo, xi, E, num, den, no_self_match);
+        side(i, j, nb, xo, xi, E, num, den, no_self_match, max_denominator);
+        side(j, i, nb, xo, xi, E, num, den, no_self_match, max_denominator);
         double v = den > 0 ? num / den : 1.0;
         En(i, j) = v; En(j, i) = v;
         maxch = std::max(maxch, std::abs(v - E(i, j)));

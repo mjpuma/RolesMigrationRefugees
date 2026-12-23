@@ -29,7 +29,8 @@ using the file names in `config.yml`:
 
 | File (in `data/raw/`) | Source |
 |---|---|
-| `bilat_mig.csv` | Abel & Cohen (2022) bilateral migration flow estimates, figshare [doi:10.6084/m9.figshare.c.5800838](https://doi.org/10.6084/m9.figshare.c.5800838) (column `da_pb_closed`) |
+| `bilat_mig.csv` | Abel & Cohen bilateral migration flow estimates, total flows, earlier figshare release (used by `config.yml`; see [Migrant flow releases](#migrant-flow-releases)). Column `da_pb_closed` |
+| `bilat_mig_v8.csv` | Same series, figshare version 8 (26 Mar 2025), [doi:10.6084/m9.figshare.7731233.v8](https://doi.org/10.6084/m9.figshare.7731233.v8), file `bilat_mig.csv` renamed (used by `configs/config_flows_v8.yml`) |
 | `unhcr_flows_latest.csv` | UNHCR forced displacement flow data, current release; written by `data_prep/get_unhcr_flows.R` (see below). Default refugee data: column `refugees`, 1990–2020 |
 | `legacy/UNHCR_Flow_Data_REF.csv` | Older UNHCR extract of refugee arrivals used in the first drafts (dataset `unhcr_legacy`); all of its flows are in the current release unchanged |
 | `WPP2022_Demographic_Indicators_Medium.csv` | UN World Population Prospects 2022, [population.un.org/wpp](https://population.un.org/wpp/) |
@@ -42,6 +43,56 @@ using the file names in `config.yml`:
 | `new_gdp_percapita_rows.csv` | GDP per capita for five territories missing from WDI (Anguilla, British Virgin Islands, Cook Islands, Montserrat, Palestine); fills gaps only |
 | `spei_country_year.csv` | written by `data_prep/build_spei_country.R` (see below) |
 | `wdi_agri_share.csv` | World Bank WDI, agriculture, forestry and fishing value added (% of GDP), `NV.AGR.TOTL.ZS`, reshaped to `iso3, year, agri_share` (only for `configs/config_drought_agriculture.yml`) |
+
+### Migrant flow releases
+
+Guy Abel updates the bilateral flow estimates when the UN releases new migrant
+stock and population data. Two releases of the total-flow series are kept side by
+side, so results can be compared:
+
+| | `bilat_mig.csv` (earlier release) | `bilat_mig_v8.csv` (current release) |
+|---|---|---|
+| figshare record | [Bilateral international migration flow estimates](https://doi.org/10.6084/m9.figshare.7731233), version not recorded | [version 8](https://doi.org/10.6084/m9.figshare.7731233.v8), 26 Mar 2025 |
+| UN inputs | not recorded | International Migrant Stock 2024, World Population Prospects 2024 |
+| Countries per period | 225 (1990-2000), 226 (2005), 229 (2010-2015) | 228 (1990-2005), 230 (2010-2015) |
+| Rows | 307,833 | 313,736 |
+| MD5 | `85183403e808b372d1be9e74c3e2ef93` | `e5f4a0079a8102aaacb120eb00b5256b` |
+| Config | `config.yml` (outputs in `output/`) | `configs/config_flows_v8.yml` (outputs in `output_flows_v8/`) |
+
+Both files have the same columns (`year0, orig, dest` and six estimation methods;
+the pipeline uses `da_pb_closed`). `year0` is the first year of the five-year
+period: `year0 = 2010` holds the 2010-2015 flows, labelled period 2015 in the outputs.
+The series is part of the figshare collection
+[doi:10.6084/m9.figshare.c.4470464](https://doi.org/10.6084/m9.figshare.c.4470464);
+the country list is [doi:10.6084/m9.figshare.21408174](https://doi.org/10.6084/m9.figshare.21408174).
+Version 8 adds Curacao, Sint Maarten and Taiwan (Taiwan, `TWN`, is not in
+`data_ref/country_list.csv` yet).
+
+How much the release matters (pseudo-Bayesian flows, compared 4 Dec 2026):
+
+| Period | Total flows, earlier / v8 (million) | Correlation of log flows | Backbone corridors in both | Countries in the same direction class |
+|---|---|---|---|---|
+| 1990-1995 | 72.7 / 71.7 | 0.90 | 58% | 84% |
+| 1995-2000 | 71.4 / 68.7 | 0.91 | 57% | 83% |
+| 2000-2005 | 76.3 / 79.2 | 0.92 | 60% | 86% |
+| 2005-2010 | 89.0 / 89.5 | 0.93 | 62% | 85% |
+| 2010-2015 | 97.5 / 99.9 | 0.92 | 62% | 86% |
+| 2015-2020 | 101.2 / 106.2 | 0.92 | 54% | 82% |
+
+Totals are similar, but 38-46% of the backbone corridors (each origin's corridors
+carrying at least 10% of its net outflow) change between releases. Run the
+pipeline on both before reporting roles:
+
+```sh
+Rscript run_pipeline.R                              # earlier release
+Rscript run_pipeline.R configs/config_flows_v8.yml  # version 8
+```
+
+A sex-specific series also exists (`bilat_mig_sex.csv`, figshare
+[doi:10.6084/m9.figshare.12845711.v5](https://doi.org/10.6084/m9.figshare.12845711.v5),
+26 Mar 2025, International Migrant Stock 2024 and World Population Prospects 2022
+inputs, collection [doi:10.6084/m9.figshare.c.5800838](https://doi.org/10.6084/m9.figshare.c.5800838)).
+It has one row per corridor, period and sex and is not used by the pipeline.
 
 ### UNHCR flow data
 
@@ -81,3 +132,8 @@ Three datasets in `config.yml` read UNHCR data:
 `data_ref/country_name_crosswalk.csv` maps country-name spellings used by the
 different sources to ISO3 codes; add a row there if a name is reported as
 unmatched during a run.
+
+## Country locations
+
+`data_ref/country_location.csv` (latitude, longitude, land borders) comes from the open
+[world-countries](https://github.com/mledoze/countries) dataset, under the Open Database License.
